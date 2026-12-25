@@ -31,6 +31,10 @@ class T {
     x.SetProtect(x.Monitors[0],true); Is(w.K["M"],6500,"守るで戻す");
     ushort[] id=Warmth.Identity(), warm=Warmth.Tint(id,3400); Is(Warmth.Same(id,Warmth.Tint(id,6500)),true,"6500は無変換"); int dev=0; for(int i=0;i<768;i++)dev=Math.Max(dev,id[i]-warm[i]); Is(dev<32768,true,"Windowsの制限内 "+dev); Is(warm[255],(ushort)65535,"赤は維持"); Is(Warmth.Same(id,Warmth.Unpack(Warmth.Pack(id))),true,"往復");
     File.WriteAllText(p,"{\"Presets\":[{\"Name\":\"a\",\"Time\":\"07:00\",\"Levels\":{\"M\":61}},{\"Name\":\"b\",\"Time\":\"19:00\",\"Levels\":{}},{\"Name\":\"c\",\"Time\":\"23:00\",\"Levels\":{}}],\"Monitors\":{\"M\":{\"Level\":61}}}"); Settings o1=Settings.Load(p); Is(o1.Monitors["M"].Temp,6500,"旧設定の色温度"); Is(o1.Presets[0].Levels["M"],61,"旧設定を引継ぎ");
+    string J="{\"tag_name\":\"v1.2.10\",\"assets\":[{\"name\":\"YoruAkari.exe\",\"digest\":\"sha256:ab\",\"browser_download_url\":\"https://github.com/supaman4561/yoru-akari/releases/download/v1.2.10/YoruAkari.exe\"}]}";
+    Is(Updater.Parse(J,new Version("1.2.9")).Version.ToString(),"1.2.10","新しい版を検出"); Is(Updater.Parse(J,new Version("1.2.10")),null,"同じ版は更新なし");
+    bool threw=false; try{Updater.Parse(J.Replace("supaman4561","someone"),new Version("1.0.0"));}catch(InvalidDataException){threw=true;} Is(threw,true,"別の配布元は拒否");
+    Is(Updater.Matches(new byte[0],"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),true,"SHA256一致"); Is(Updater.Matches(new byte[1],"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),false,"SHA256不一致");
     byte[] e=new byte[128]; e[57+18]=0xFC; System.Text.Encoding.ASCII.GetBytes("Cintiq 16\n   ").CopyTo(e,59+18); Is(DdcHardware.EdidName(e),"Cintiq 16","EDID名"); Is(DdcHardware.IsWacom("WAC105B","x"),true,"WAC判定");
     Console.WriteLine("failures: "+bad); return bad; }
 }

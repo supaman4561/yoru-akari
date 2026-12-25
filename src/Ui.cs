@@ -237,7 +237,11 @@ namespace YoruAkari
         private float k = 1f;
 
         private PillButton[] presetButtons = new PillButton[3];
-        private PillButton saveButton, restoreButton;
+        private PillButton saveButton, restoreButton, updateButton;
+        private Label updateLabel;
+        private UpdateInfo update;
+        private bool updating;
+        private string updateText = "バージョン " + AppVersion.Current;
         private Label status, searching;
         private readonly DateTime started = DateTime.Now;
         private readonly Dictionary<string, LevelSlider> sliders = new Dictionary<string, LevelSlider>();
@@ -551,6 +555,10 @@ namespace YoruAkari
                 try { Clipboard.SetText(Diagnostics()); status.Text = "診断情報をコピーしました。"; }
                 catch (Exception) { status.Text = "コピーできませんでした。もう一度押してください。"; }
             });
+            y += 38;
+            updateButton = Add(new PillButton { Quiet = true }, "", 12.5f, X, y, 150, 28, delegate { UpdateStep(); });
+            updateLabel = AddLabel("", 12.5f, false, Theme.Dim, X + 158, y - 4, IW - 158, 36, ContentAlignment.MiddleLeft);
+            ShowUpdate();
             y += 44;
 
             // 画面に収まらないときは縦スクロールにする
@@ -562,6 +570,44 @@ namespace YoruAkari
             ResumeLayout();
             RefreshValues();
             KeepOnScreen();
+        }
+
+        // 1回目: 新しい版があるか確認する。見つかったら、2回目で更新する
+        private void UpdateStep()
+        {
+            if (updating || demo) return;
+            UpdateInfo found = update;
+            updating = true;
+            updateText = found == null ? "確認しています…" : "ダウンロードしています…";
+            ShowUpdate();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                UpdateInfo next = found;
+                string text;
+                try
+                {
+                    if (found == null)
+                    {
+                        next = Updater.Check();
+                        text = next == null ? AppVersion.Current + " は最新です。" : next.Version + " があります(今は " + AppVersion.Current + ")。";
+                    }
+                    else
+                    {
+                        Updater.Apply(found);
+                        text = "入れ替えています…";
+                    }
+                }
+                catch (Exception ex) { text = "失敗しました: " + ex.Message; }
+                try { BeginInvoke((MethodInvoker)delegate { updating = false; update = next; updateText = text; ShowUpdate(); }); }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        private void ShowUpdate()
+        {
+            updateButton.Text = update == null ? "アップデートを確認" : update.Version + " に更新";
+            updateButton.Enabled = !updating && !demo;
+            updateLabel.Text = updateText;
         }
 
         private void Rule(float y)
@@ -650,12 +696,13 @@ namespace YoruAkari
             m.Items.Add(r);
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("開く", null, delegate { Popup(); });
+            m.Items.Add("アップデートを確認", null, delegate { Popup(); if (update == null) UpdateStep(); });
             m.Items.Add("終了", null, delegate { quitting = true; Close(); });
         }
 
         private string Diagnostics()
         {
-            return "夜あかり 1.1 / " + Environment.OSVersion + " / hotkeys=" + hotkeysOk + Environment.NewLine + hw.Log
+            return "夜あかり " + AppVersion.Current + " / " + Environment.OSVersion + " / hotkeys=" + hotkeysOk + Environment.NewLine + hw.Log
                 + "色温度を変更不可: " + string.Join(", ", new List<string>(tempFailed).ToArray()) + Environment.NewLine
                 + "応答なし: " + string.Join(", ", new List<string>(failed).ToArray())
                 + (worker.Error.Length > 0 ? Environment.NewLine + "エラー: " + worker.Error : "");
@@ -812,17 +859,27 @@ namespace YoruAkari
     public static class Program
     {
         [STAThread]
-        public static void Main(string[] args)
+        public static int Main(string[] args)
         {
+            if (Array.IndexOf(args, "--update") >= 0)
+            {
+                try
+                {
+                    UpdateInfo u = Updater.Check();
+                    if (u != null) Updater.Apply(u);
+                    return 0;
+                }
+                catch (Exception) { return 1; }
+            }
             bool demo = Array.IndexOf(args, "--demo") >= 0;
             bool trayOnly = Array.IndexOf(args, "--tray") >= 0;
-            if (!demo && Native.IsWindows && Array.IndexOf(args, "--portable") < 0 && Installer.Run(args)) return;
+            if (!demo && Native.IsWindows && Array.IndexOf(args, "--portable") < 0 && Installer.Run(args)) return 0;
             bool isNew;
             string id = "YoruAkari.Show" + (demo ? ".Demo" : "");
             using (EventWaitHandle quit = new EventWaitHandle(false, EventResetMode.AutoReset, Installer.QuitEvent + (demo ? ".Demo" : "")))
             using (EventWaitHandle signal = new EventWaitHandle(false, EventResetMode.AutoReset, id, out isNew))
             {
-                if (!isNew) { signal.Set(); return; } // すでに動いていれば、その画面を開く
+                if (!isNew) { signal.Set(); return 0; } // すでに動いていれば、その画面を開く
                 Native.EnableDpi();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -830,6 +887,7 @@ namespace YoruAkari
                 IHardware hw = demo ? (IHardware)new DemoHardware() : new DdcHardware();
                 Application.Run(new MainForm(Path.Combine(dir, demo ? "demo.json" : "settings.json"), hw, demo, trayOnly, signal, quit));
             }
+            return 0;
         }
     }
 }
